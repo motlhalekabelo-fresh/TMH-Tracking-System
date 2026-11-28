@@ -1,0 +1,2 @@
+CREATE TABLE IF NOT EXISTS drivers (driver_id SERIAL PRIMARY KEY, first_name VARCHAR(50) NOT NULL, last_name VARCHAR(50) NOT NULL, email VARCHAR(100) UNIQUE NOT NULL, account_status VARCHAR(20) NOT NULL DEFAULT 'Active' CHECK (account_status IN ('Active','Deactivated')));
+CREATE TABLE IF NOT EXISTS audit_logs (log_id BIGSERIAL PRIMARY KEY, action VARCHAR(100) NOT NULL, table_affected VARCHAR(50) NOT NULL, record_id INT NOT NULL, event_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP);
