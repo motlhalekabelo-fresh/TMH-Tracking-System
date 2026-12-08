@@ -2,3 +2,7 @@
 backend/target/
 tests/evidence/
 
+
+.env
+*.bak
+*backup*.sql

@@ -1,0 +1,26 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: tmh-tracking-system
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/tmh_db}
+    username: ${SPRING_DATASOURCE_USERNAME:tmh_app}
+    password: ${SPRING_DATASOURCE_PASSWORD:TmhSecurePass2026!}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 15000
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+
+tmh:
+  jwt:
+    secret: ${JWT_SECRET:RichfieldGroup4TMHTrackingSystemSecretKey2026ProductionGrade!}
+    expiration-ms: 86400000
+  billing:
+    default-rate-per-km: ${TMH_DEFAULT_RATE_PER_KM:14.00}

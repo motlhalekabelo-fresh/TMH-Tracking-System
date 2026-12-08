@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Insurance Take-Me-Home Tracking System | Group 4</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- SIGN-IN SCREEN (Figure 5.1) -->
+    <div id="login-view" class="auth-wrapper">
+        <div class="auth-card">
+            <div class="brand-badge">OUTsurance Take-Me-Home Portal</div>
+            <h1>TMH Tracking System</h1>
+            <p class="subtitle">Group 4 &bull; Dispatch, GPS Trip Tracking &amp; Weekly OpenPDF Invoicing</p>
+
+            <form id="login-form">
+                <div class="form-group">
+                    <label for="login-username">Username</label>
+                    <input type="text" id="login-username" value="kabelo" required autocomplete="username">
+                </div>
+                <div class="form-group">
+                    <label for="login-password">Password</label>
+                    <input type="password" id="login-password" value="Driver@1234" required autocomplete="current-password">
+                </div>
+                <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+            </form>
+
+            <div class="quick-accounts">
+                <div class="quick-title">Quick Demo Credentials:</div>
+                <div class="quick-grid">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('kabelo', 'Driver@1234')">Driver: Kabelo (104)</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('admin', 'Admin@1234')">Admin: Fleet Ops</button>
+                    <button type="button" class="btn btn-outline btn-sm" onclick="fillLogin('siphiwe', 'Driver@1234')">Deactivated: Siphiwe</button>
+                </div>
+            </div>
+            <div id="login-alert" class="alert hidden"></div>
+        </div>
+    </div>
+
+    <!-- MAIN APPLICATION SHELL -->
+    <div id="app-view" class="app-shell hidden">
+        <header class="topbar">
+            <div class="topbar-left">
+                <span class="logo-dot"></span>
+                <div>
+                    <strong>Insurance Take-Me-Home Tracking System</strong>
+                    <span class="env-tag">PostgreSQL + Spring Boot + NGINX</span>
+                </div>
+            </div>
+            <div class="topbar-right">
+                <span id="user-badge" class="user-pill"></span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="logout()">Sign Out</button>
+            </div>
+        </header>
+
+        <nav class="nav-tabs" id="nav-tabs">
+            <button class="tab-btn active" data-tab="dashboard">Operations Dashboard</button>
+            <button class="tab-btn" data-tab="dispatches">Dispatches</button>
+            <button class="tab-btn" data-tab="trips">Trips &amp; Live GPS</button>
+            <button class="tab-btn" data-tab="fuel">Fuel Records</button>
+            <button class="tab-btn" data-tab="invoices">Weekly Invoices (PDF)</button>
+            <button class="tab-btn" data-tab="drivers">Driver Roster</button>
+            <button class="tab-btn admin-only" data-tab="audit">Audit Trail &amp; Reminders</button>
+        </nav>
+
+        <div id="global-toast" class="toast hidden"></div>
+
+        <main class="content-area">
+            <!-- TAB 1: OPERATIONS DASHBOARD (Figure 5.2) -->
+            <section id="tab-dashboard" class="tab-panel active">
+                <div class="section-header">
+                    <h2>Operations &amp; Financial Overview</h2>
+                    <button class="btn btn-outline btn-sm" onclick="refreshAll()">Refresh Data</button>
+                </div>
+                <div class="kpi-grid">
+                    <div class="kpi-card">
+                        <span class="kpi-label">Scheduled Dispatches</span>
+                        <span class="kpi-value" id="kpi-scheduled">0</span>
+                    </div>
+                    <div class="kpi-card highlight">
+                        <span class="kpi-label">Active Trips (In Progress)</span>
+                        <span class="kpi-value" id="kpi-active">0</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Completed Trips</span>
+                        <span class="kpi-value" id="kpi-completed">0</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Total Billable Distance</span>
+                        <span class="kpi-value" id="kpi-distance">0.00 km</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Total Fuel Cost</span>
+                        <span class="kpi-value" id="kpi-fuel">R 0.00</span>
+                    </div>
+                    <div class="kpi-card">
+                        <span class="kpi-label">Gross Invoiced Earnings</span>
+                        <span class="kpi-value" id="kpi-gross">R 0.00</span>
+                    </div>
+                    <div class="kpi-card success">
+                        <span class="kpi-label">Net Margin After Fuel</span>
+                        <span class="kpi-value" id="kpi-net">R 0.00</span>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3>Upcoming Dispatches Ready to Start</h3>
+                    <div class="table-wrap">
+                        <table>
+                            <thead>
+                                <tr>
+                                    <th>Dispatch ID</th>
+                                    <th>Driver</th>
+                                    <th>Policyholder</th>
+                                    <th>Route (Pickup &rarr; Destination)</th>
+                                    <th>Scheduled Window</th>
+                                    <th>Status</th>
+                                    <th>Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="dashboard-dispatch-rows"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: DISPATCH MANAGEMENT (Figure 5.4) -->
+            <section id="tab-dispatches" class="tab-panel">
+                <div class="two-col">
+                    <div class="card">
+                        <h3>Create New Dispatch</h3>
+                        <form id="dispatch-form">
+                            <div class="form-group">
+                                <label for="disp-driver">Assigned Driver</label>
+                                <select id="disp-driver" required></select>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="disp-policyholder">Policyholder Name</label>
+                                    <input type="text" id="disp-policyholder" placeholder="e.g. Kganya Njikelane" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="disp-phone">Policyholder Phone</label>
+                                    <input type="text" id="disp-phone" placeholder="0821234567" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="disp-pickup">Pickup Address</label>
+                                <input type="text" id="disp-pickup" placeholder="Maponya Mall, Soweto" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="disp-dest">Destination Address</label>
+                                <input type="text" id="disp-dest" placeholder="Ormonde, Johannesburg" required>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="disp-start">Scheduled Start</label>
+                                    <input type="datetime-local" id="disp-start" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="disp-end">Estimated End</label>
+                                    <input type="datetime-local" id="disp-end" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="disp-notes">Reference / Notes</label>
+                                <input type="text" id="disp-notes" placeholder="OUTsurance claim ref">
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-full">Save Dispatch</button>
+                        </form>
+                    </div>
+
+                    <div class="card">
+                        <h3>Dispatch Queue &amp; Trip Launch</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Driver</th>
+                                        <th>Policyholder</th>
+                                        <th>Pickup &rarr; Destination</th>
+                                        <th>Time Window</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dispatch-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 3: TRIPS & LIVE GPS TRACKING (Section 5.2.5 / ST-04) -->
+            <section id="tab-trips" class="tab-panel">
+                <div class="two-col">
+                    <div class="card">
+                        <div class="section-header">
+                            <h3>Live GPS Trip Console</h3>
+                            <span id="active-trip-badge" class="badge badge-info">No Active Trip Selected</span>
+                        </div>
+                        <div id="active-trip-meta" class="meta-box">
+                            Select a <strong>SCHEDULED</strong> dispatch and click <strong>Start Trip</strong>, or click <strong>Inspect Map</strong> on any trip below.
+                        </div>
+
+                        <div id="trip-map" class="map-box"></div>
+
+                        <div class="gps-controls">
+                            <button type="button" id="btn-live-gps" class="btn btn-primary" onclick="captureBrowserGps()" disabled>
+                                Stream Real Browser GPS
+                            </button>
+                            <button type="button" id="btn-sim-gps" class="btn btn-secondary" onclick="simulateGautengRoute()" disabled>
+                                Simulate Gauteng Route Drive
+                            </button>
+                            <button type="button" id="btn-drift-test" class="btn btn-outline" onclick="testStationaryDrift()" disabled>
+                                Test Drift / &gt;20m Filter
+                            </button>
+                            <button type="button" id="btn-complete-trip" class="btn btn-success" onclick="completeSelectedTrip()" disabled>
+                                Complete Trip
+                            </button>
+                        </div>
+                        <div id="gps-telemetry-log" class="telemetry-box">GPS Telemetry ready.</div>
+                    </div>
+
+                    <div class="card">
+                        <h3>Trip History &amp; Manual Distance Override</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Trip ID</th>
+                                        <th>Dispatch</th>
+                                        <th>Route</th>
+                                        <th>Distance</th>
+                                        <th>Method</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="trip-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 4: FUEL RECORDS (FR9) -->
+            <section id="tab-fuel" class="tab-panel">
+                <div class="two-col">
+                    <div class="card">
+                        <h3>Log Fuel Purchase</h3>
+                        <form id="fuel-form">
+                            <div class="form-group">
+                                <label for="fuel-trip">Associated Trip</label>
+                                <select id="fuel-trip" required></select>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="fuel-litres">Litres (&gt; 0)</label>
+                                    <input type="number" step="0.01" min="0.01" id="fuel-litres" placeholder="12.50" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="fuel-cost">Total Cost (ZAR)</label>
+                                    <input type="number" step="0.01" min="0.00" id="fuel-cost" placeholder="287.50" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="fuel-station">Fuel Station</label>
+                                <input type="text" id="fuel-station" placeholder="Engen Soweto / Sandton" required>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-full">Record Fuel Entry</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h3>Recorded Fuel Entries</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Fuel ID</th>
+                                        <th>Trip ID</th>
+                                        <th>Driver</th>
+                                        <th>Station</th>
+                                        <th>Litres</th>
+                                        <th>Cost (ZAR)</th>
+                                        <th>Recorded At</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="fuel-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 5: WEEKLY INVOICING & OPENPDF (FR11-FR12) -->
+            <section id="tab-invoices" class="tab-panel">
+                <div class="two-col">
+                    <div class="card">
+                        <h3>Generate Weekly Tax Invoice</h3>
+                        <form id="invoice-form">
+                            <div class="form-group">
+                                <label for="inv-driver">Driver</label>
+                                <select id="inv-driver" required></select>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="inv-start">Period Start</label>
+                                    <input type="date" id="inv-start" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="inv-end">Period End</label>
+                                    <input type="date" id="inv-end" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-full">Generate Weekly Invoice</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h3>Issued Invoices &amp; OpenPDF Downloads</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Invoice #</th>
+                                        <th>Driver</th>
+                                        <th>Period</th>
+                                        <th>Trips</th>
+                                        <th>Distance</th>
+                                        <th>Total (ZAR)</th>
+                                        <th>Status</th>
+                                        <th>Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="invoice-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 6: DRIVER ROSTER (Figure 5.3) -->
+            <section id="tab-drivers" class="tab-panel">
+                <div class="two-col">
+                    <div class="card admin-only">
+                        <h3>Register New Driver</h3>
+                        <form id="driver-form">
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="drv-first">First Name</label>
+                                    <input type="text" id="drv-first" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="drv-last">Last Name</label>
+                                    <input type="text" id="drv-last" required>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="drv-phone">Phone</label>
+                                    <input type="text" id="drv-phone" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="drv-email">Email</label>
+                                    <input type="email" id="drv-email" required>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="drv-username">Login Username</label>
+                                    <input type="text" id="drv-username" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="drv-password">Initial Password</label>
+                                    <input type="password" id="drv-password" value="Driver@1234" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary btn-full">Create Driver Account</button>
+                        </form>
+                    </div>
+                    <div class="card">
+                        <h3>Fleet Driver Roster</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Driver ID</th>
+                                        <th>Full Name</th>
+                                        <th>Phone</th>
+                                        <th>Email</th>
+                                        <th>Status</th>
+                                        <th class="admin-only">Governance</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="driver-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 7: AUDIT TRAIL & QUARTZ REMINDERS (FR10, FR15) -->
+            <section id="tab-audit" class="tab-panel">
+                <div class="two-col">
+                    <div class="card">
+                        <div class="section-header">
+                            <h3>Quartz T-30 Pickup Reminders</h3>
+                            <button class="btn btn-primary btn-sm" onclick="triggerRemindersNow()">Run Reminder Check Now</button>
+                        </div>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>ID</th>
+                                        <th>Dispatch</th>
+                                        <th>Driver</th>
+                                        <th>Scheduled For</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="reminder-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <h3>Immutable Governance Audit Trail</h3>
+                        <div class="table-wrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Log ID</th>
+                                        <th>Timestamp</th>
+                                        <th>User</th>
+                                        <th>Action</th>
+                                        <th>Table / Record</th>
+                                        <th>Details</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="audit-rows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
